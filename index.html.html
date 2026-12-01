@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2차시 통합 학습 플랫폼: 기온의 연직 분포와 대기 안정도, 구름의 생성</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Jua&family=JetBrains+Mono:wght@600;700&display=swap" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background-color: #FFFBEB;
+      color: #292524;
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .font-jua { font-family: 'Jua', sans-serif; }
+    .font-mono-num { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #FEF3C7; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb { background: #D97706; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #B45309; }
+
+    @keyframes pulseBuoyancy {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    .parcel-active { animation: pulseBuoyancy 1.8s ease-in-out infinite; }
+
+    @keyframes smokeHorizontal {
+      0% { transform: translateX(0px) scaleY(1); opacity: 0.85; }
+      100% { transform: translateX(140px) scaleY(0.8); opacity: 0.15; }
+    }
+    @keyframes smokeVertical {
+      0% { transform: translate(0px, 0px) scale(0.9); opacity: 0.85; }
+      100% { transform: translate(90px, -85px) scale(2.1); opacity: 0.1; }
+    }
+    .smoke-fanning { animation: smokeHorizontal 2.6s linear infinite; }
+    .smoke-looping { animation: smokeVertical 2.6s ease-out infinite; }
+  </style>
+</head>
+<body>
+  <!-- 상단 헤더 -->
+  <header class="bg-slate-900 text-amber-50 px-5 py-2.5 flex items-center justify-between shadow-md shrink-0">
+    <div class="flex items-center gap-3">
+      <span class="bg-sky-400 text-slate-900 font-bold text-xs px-2.5 py-1 rounded-full">지구시스템과학 2차시</span>
+      <h1 class="font-jua text-xl tracking-wide text-amber-50">대기 안정도와 구름의 생성 통합 탐구실</h1>
+    </div>
+    <div class="flex items-center gap-2.5 text-sm">
+      <div class="flex bg-slate-800 rounded-xl p-1 border border-slate-700">
+        <button id="modeExploreBtn" onclick="switchMode('explore')" class="px-3 py-1 rounded-lg font-bold bg-amber-400 text-slate-900 transition">
+          <i class="fa-solid fa-cloud-sun mr-1"></i>탐구 모드 (조건 A·B·C)
+        </button>
+        <button id="modeRadioBtn" onclick="switchMode('radiosonde')" class="px-3 py-1 rounded-lg font-bold text-slate-300 hover:text-white transition">
+          <i class="fa-solid fa-smog mr-1"></i>적용 모드 (라디오존데 & 굴뚝)
+        </button>
+      </div>
+      <button onclick="resetAll()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-xl text-xs font-bold transition">
+        <i class="fa-solid fa-rotate-right mr-1"></i>전체 초기화
+      </button>
+    </div>
+  </header>
+
+  <!-- 3분할 메인 작업 공간 -->
+  <main class="flex-1 grid grid-cols-12 gap-3 p-3 overflow-hidden">
+
+    <!-- [좌측 패널] 인터랙티브 시뮬레이션 2 (4칸) -->
+    <section class="col-span-4 bg-white rounded-2xl border-2 border-amber-200 shadow-sm flex flex-col overflow-hidden">
+      <div class="bg-amber-100/80 px-4 py-2.5 border-b border-amber-200 flex items-center justify-between">
+        <h2 class="font-jua text-lg text-amber-950"><i class="fa-solid fa-wind mr-1.5 text-amber-600"></i>1. 대기 안정도 시뮬레이션</h2>
+        <span id="buoyancyBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-800">지표 대기 중</span>
+      </div>
+
+      <!-- 시뮬레이션 캔버스 영역 -->
+      <div class="relative flex-1 bg-gradient-to-b from-sky-300 via-sky-100 to-emerald-100 overflow-hidden select-none p-3" id="skyCanvas">
+
+        <!-- [탐구 모드 뷰] 0m ~ 4,000m 연직 대기 -->
+        <div id="exploreVisualView" class="relative w-full h-full">
+          <!-- 고도 눈금선 -->
+          <div class="absolute inset-0 pointer-events-none flex flex-col justify-between py-4 px-2 text-[11px] font-mono-num text-slate-700/80">
+            <div class="border-b border-dashed border-slate-500/40 flex justify-between"><span>4,000m</span><span id="envLabel4000">주위: 14.0℃</span></div>
+            <div class="border-b border-dashed border-slate-500/40 flex justify-between"><span>3,000m</span><span id="envLabel3000">주위: 18.0℃</span></div>
+            <div class="border-b border-dashed border-slate-500/40 flex justify-between"><span>2,000m (LCL)</span><span id="envLabel2000">주위: 22.0℃</span></div>
+            <div class="border-b border-dashed border-slate-500/40 flex justify-between"><span>1,000m</span><span id="envLabel1000">주위: 26.0℃</span></div>
+            <div class="border-b-2 border-emerald-700/60 flex justify-between font-bold text-emerald-950"><span>0m (지표면)</span><span>지표: 30.0℃</span></div>
+          </div>
+
+          <!-- 상승 응결 고도(LCL = 2,000m) 강조선 -->
+          <div class="absolute left-0 right-0 border-t-2 border-blue-600 border-dotted pointer-events-none flex justify-start pl-2" style="bottom: 50%;">
+            <span class="bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5 rounded -mt-3 shadow">상승 응결 고도 (2,000m)</span>
+          </div>
+
+          <!-- 조건 C 자유 대류 고도(LFC = 4,000m) 표시선 -->
+          <div id="lfcLine" class="hidden absolute left-0 right-0 border-t-2 border-rose-500 border-dashed pointer-events-none flex justify-center" style="bottom: 92%;">
+            <span class="bg-rose-500 text-white text-[10px] font-bold px-2 py-0.5 rounded -mt-2.5 shadow">자유 대류 고도(4,000m): 공기 기온 &gt; 주위 기온 역전!</span>
+          </div>
+
+          <!-- 발달하는 구름 애니메이션 (2,000m 이상 도달 시 표시) -->
+          <div id="cloudFormationBox" class="hidden absolute left-1/2 -translate-x-1/2 pointer-events-none transition-all duration-500 flex flex-col items-center" style="bottom: 50%;">
+            <!-- 층운형 구름 (조건 A) -->
+            <div id="stratusCloud" class="hidden flex flex-col items-center">
+              <div class="w-72 h-9 bg-white/95 rounded-full border-2 border-slate-300 shadow-md flex items-center justify-center text-[11px] font-bold text-slate-700">
+                <i class="fa-solid fa-cloud mr-1.5 text-slate-400"></i>층운형 구름 (연직 억제 · 수평 확산)
+              </div>
+            </div>
+            <!-- 적운형 구름 (조건 B 및 조건 C 4,000m 이상) -->
+            <div id="cumulusCloud" class="hidden flex flex-col items-center -mb-2">
+              <div class="w-24 h-12 bg-white rounded-full border-t-2 border-slate-200 -mb-5 shadow-sm"></div>
+              <div class="w-36 h-16 bg-white rounded-full border-x-2 border-slate-200 -mb-6 shadow-sm"></div>
+              <div class="w-44 h-16 bg-slate-100 rounded-full border-b-4 border-slate-300 shadow-md flex items-center justify-center text-[11px] font-bold text-blue-900">
+                <i class="fa-solid fa-cloud-bolt mr-1 text-amber-500"></i>적운형 구름 (연직 발달!)
+              </div>
+            </div>
+          </div>
+
+          <!-- 움직이는 공기 덩어리 -->
+          <div id="parcelWrapper" class="absolute left-1/2 -translate-x-1/2 transition-all duration-300 flex flex-col items-center z-10" style="bottom: 16px;">
+            <!-- 부력 화살표 표시 -->
+            <div id="buoyancyArrow" class="text-xs font-black px-2 py-0.5 rounded-full mb-1 shadow-xs hidden"></div>
+            <div id="parcelCircle" class="parcel-active rounded-full bg-amber-300/90 border-4 border-amber-600 shadow-lg flex flex-col items-center justify-center text-center transition-all duration-300" style="width: 86px; height: 86px;">
+              <span id="parcelTText" class="font-mono-num font-bold text-xs text-slate-900">공기 30.0℃</span>
+              <span id="envTText" class="font-mono-num font-bold text-[11px] text-rose-700">주위 30.0℃</span>
+              <span id="parcelStateSub" class="text-[10px] font-bold text-slate-700">불포화</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- [적용 모드 뷰] 라디오존데 & 굴뚝 연기 확산 단면도 -->
+        <div id="radioVisualView" class="hidden relative w-full h-full flex flex-col justify-between">
+          <!-- 역전층 시각화 밴드 (0m ~ 500m) -->
+          <div class="absolute left-0 right-0 bottom-0 h-2/5 bg-amber-300/35 border-t-2 border-dashed border-amber-600 pointer-events-none p-2 flex justify-between items-start">
+            <span class="bg-amber-600 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow">역전층 (0~500m): 고도↑ 기온↑ (12℃ → 15℃) · 절대 안정</span>
+            <span class="text-[11px] font-mono-num font-bold text-amber-950">500m (15℃)</span>
+          </div>
+          <!-- 상층 조건부 불안정 밴드 (500m ~ 1,500m) -->
+          <div class="absolute left-0 right-0 top-0 h-3/5 pointer-events-none p-2 flex flex-col justify-between">
+            <div class="flex justify-between text-[11px] font-mono-num font-bold text-blue-950">
+              <span>상층 대기 (500~1,500m): 기온 감률 8℃/km (조건부 불안정)</span>
+              <span>1,500m (7℃)</span>
+            </div>
+            <div class="flex justify-end text-[11px] font-mono-num text-slate-700">
+              <span>1,000m (11℃)</span>
+            </div>
+          </div>
+
+          <!-- 공장 및 굴뚝 SVG + 연기 애니메이션 -->
+          <div class="relative w-full h-full flex items-end">
+            <!-- 공장 건물 -->
+            <div class="w-20 h-14 bg-slate-700 rounded-t-lg ml-4 z-10 flex items-center justify-center text-white text-[10px] font-bold border-2 border-slate-800">
+              산업단지
+            </div>
+            <!-- 200m 낮은 굴뚝 -->
+            <div id="stack200" class="relative w-4 h-24 bg-rose-700 border border-rose-900 -ml-2 z-10 flex flex-col items-center">
+              <span class="absolute -left-11 top-4 text-[10px] font-bold bg-rose-100 text-rose-900 px-1.5 py-0.5 rounded border border-rose-300 whitespace-nowrap">200m 굴뚝</span>
+              <!-- 수평 부채형 연기 -->
+              <div id="smoke200Group" class="absolute -top-3 left-3 flex items-center pointer-events-none">
+                <div class="smoke-fanning w-12 h-4 bg-slate-600/80 rounded-full blur-[1px]"></div>
+                <div class="smoke-fanning w-16 h-4 bg-slate-500/70 rounded-full -ml-4 blur-[1px]" style="animation-delay:0.8s;"></div>
+                <div class="smoke-fanning w-20 h-4 bg-slate-500/60 rounded-full -ml-4 blur-[1px]" style="animation-delay:1.6s;"></div>
+              </div>
+            </div>
+            <!-- 600m 높은 굴뚝 -->
+            <div id="stack600" class="hidden relative w-5 h-48 bg-blue-700 border border-blue-950 ml-12 z-10 flex flex-col items-center">
+              <span class="absolute left-6 top-6 text-[10px] font-bold bg-blue-100 text-blue-900 px-1.5 py-0.5 rounded border border-blue-300 whitespace-nowrap">600m 고층 굴뚝</span>
+              <!-- 상층 확산 연기 -->
+              <div id="smoke600Group" class="absolute -top-4 left-3 flex items-center pointer-events-none">
+                <div class="smoke-looping w-10 h-10 bg-slate-400/75 rounded-full blur-[2px]"></div>
+                <div class="smoke-looping w-12 h-12 bg-slate-300/65 rounded-full -ml-4 blur-[2px]" style="animation-delay:0.9s;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 실시간 비교 계측 바 -->
+      <div class="grid grid-cols-4 gap-1.5 bg-slate-50 px-3 py-2 border-t border-slate-200 text-center">
+        <div class="bg-white p-1.5 rounded-lg border border-slate-200">
+          <div class="text-[10px] text-slate-500 font-bold">현재 고도</div>
+          <div id="statAlt" class="font-mono-num text-sm font-bold text-slate-900">0 m</div>
+        </div>
+        <div class="bg-white p-1.5 rounded-lg border border-slate-200">
+          <div class="text-[10px] text-slate-500 font-bold">공기 덩어리</div>
+          <div id="statParcelT" class="font-mono-num text-sm font-bold text-amber-600">30.0 ℃</div>
+        </div>
+        <div class="bg-white p-1.5 rounded-lg border border-slate-200">
+          <div class="text-[10px] text-slate-500 font-bold">주위 대기</div>
+          <div id="statEnvT" class="font-mono-num text-sm font-bold text-rose-600">30.0 ℃</div>
+        </div>
+        <div class="bg-white p-1.5 rounded-lg border border-slate-200">
+          <div class="text-[10px] text-slate-500 font-bold">온도 차(공기-주위)</div>
+          <div id="statDiffT" class="font-mono-num text-sm font-bold text-blue-600">0.0 ℃</div>
+        </div>
+      </div>
+
+      <!-- 하단 조작 컨트롤 -->
+      <div class="p-3 bg-white border-t border-amber-200 space-y-2">
+        <!-- 탐구 모드 컨트롤 -->
+        <div id="exploreControls" class="space-y-2">
+          <!-- 조건 A, B, C 선택 -->
+          <div class="grid grid-cols-3 gap-1.5 text-xs">
+            <button id="condBtnA" onclick="selectCondition('A')" class="py-1.5 px-2 rounded-xl font-bold border-2 border-blue-600 bg-blue-600 text-white transition">
+              조건 A (4℃/km)
+            </button>
+            <button id="condBtnB" onclick="selectCondition('B')" class="py-1.5 px-2 rounded-xl font-bold border-2 border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100 transition">
+              조건 B (12℃/km)
+            </button>
+            <button id="condBtnC" onclick="selectCondition('C')" class="py-1.5 px-2 rounded-xl font-bold border-2 border-emerald-300 bg-emerald-50 text-emerald-950 hover:bg-emerald-100 transition">
+              조건 C (8℃/km)
+            </button>
+          </div>
+
+          <!-- 100m 단위 이동 및 손 놓기 / 기록하기 -->
+          <div class="grid grid-cols-4 gap-1.5">
+            <button onclick="changeAlt(-100)" class="bg-slate-200 hover:bg-slate-300 active:scale-95 text-slate-800 font-bold py-2 rounded-xl text-xs transition">
+              -100m 하강
+            </button>
+            <button onclick="changeAlt(100)" class="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-2 rounded-xl text-xs transition shadow-xs">
+              +100m 상승
+            </button>
+            <button onclick="releaseParcel()" class="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold py-2 rounded-xl text-xs transition shadow-xs">
+              <i class="fa-solid fa-hand-sparkles mr-1"></i>손 놓기
+            </button>
+            <button onclick="recordExperiment()" class="bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-bold py-2 rounded-xl text-xs transition shadow-xs">
+              <i class="fa-solid fa-pen-clip mr-1"></i>기록하기
+            </button>
+          </div>
+          <div class="flex justify-between items-center text-[11px] text-slate-500">
+            <span>※ 1,000m·4,000m에서 <b>[손 놓기]</b> 후 <b>[기록하기]</b>를 누르세요.</span>
+            <button onclick="quickJumpAlt(1000)" class="text-blue-600 font-bold underline">1km</button>
+            <button onclick="quickJumpAlt(4000)" class="text-blue-600 font-bold underline">4km</button>
+          </div>
+        </div>
+
+        <!-- 적용 모드 컨트롤 -->
+        <div id="radioControls" class="hidden space-y-2">
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <button id="btnStack200" onclick="toggleStack(200)" class="py-2 rounded-xl font-bold bg-rose-600 text-white shadow-xs">
+              <i class="fa-solid fa-industry mr-1"></i>200m 굴뚝 가동 (역전층 내부)
+            </button>
+            <button id="btnStack600" onclick="toggleStack(600)" class="py-2 rounded-xl font-bold bg-slate-100 text-slate-800 border border-slate-300 hover:bg-blue-50">
+              <i class="fa-solid fa-arrow-up-from-bracket mr-1"></i>600m 굴뚝 가동 (역전층 상부)
+            </button>
+          </div>
+          <p id="radioSimGuide" class="text-xs bg-amber-50 text-amber-950 p-2 rounded-lg border border-amber-200 font-medium">
+            높이 200m 굴뚝에서 나온 연기가 0~500m 역전층에 갇혀 수평(부채형)으로 퍼지고 있습니다!
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- [중앙 패널] 실시간 단열선도 & 자동 연동 디지털 활동지 (5칸) -->
+    <section class="col-span-5 bg-white rounded-2xl border-2 border-blue-200 shadow-sm flex flex-col overflow-hidden">
+      <div class="bg-blue-50 px-4 py-2.5 border-b border-blue-200 flex items-center justify-between">
+        <h2 class="font-jua text-lg text-blue-950"><i class="fa-solid fa-chart-area mr-1.5 text-blue-600"></i>2. 실시간 단열선도 & 디지털 활동지</h2>
+        <div class="flex gap-1 text-xs font-bold">
+          <button onclick="switchTab('tab1')" id="btn-tab1" class="px-2.5 py-1 rounded-lg bg-blue-600 text-white">탐구 1·2·3</button>
+          <button onclick="switchTab('tab2')" id="btn-tab2" class="px-2.5 py-1 rounded-lg bg-white text-blue-800 border border-blue-200">형성평가</button>
+          <button onclick="switchTab('tab3')" id="btn-tab3" class="px-2.5 py-1 rounded-lg bg-white text-blue-800 border border-blue-200">총괄평가</button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+        <!-- 상단 공통: 실시간 단열선도 그래프 -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <h3 class="font-bold text-xs text-slate-800"><i class="fa-solid fa-compass-drafting mr-1 text-blue-600"></i>단열선도 (세로축: 높이, 가로축: 기온)</h3>
+            <div class="flex gap-2 text-[10px] font-bold">
+              <span class="text-amber-600">━ 건조단열(10℃/km)</span>
+              <span class="text-sky-600">━ 습윤단열(5℃/km)</span>
+              <span class="text-rose-600">┅ 주위 기온선</span>
+            </div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-lg p-1.5 flex items-center gap-3">
+            <svg id="adiabaticSvg" viewBox="0 0 320 215" class="w-full h-44">
+              <!-- 좌표축 -->
+              <line x1="42" y1="185" x2="305" y2="185" stroke="#334155" stroke-width="1.5" />
+              <line x1="42" y1="185" x2="42" y2="12" stroke="#334155" stroke-width="1.5" />
+              <!-- 고도 격자 (1km ~ 4km) -->
+              <line x1="42" y1="142" x2="305" y2="142" stroke="#E2E8F0" stroke-dasharray="3,3" />
+              <line x1="42" y1="99" x2="305" y2="99" stroke="#E2E8F0" stroke-dasharray="3,3" />
+              <line x1="42" y1="56" x2="305" y2="56" stroke="#E2E8F0" stroke-dasharray="3,3" />
+              <line x1="42" y1="13" x2="305" y2="13" stroke="#E2E8F0" stroke-dasharray="3,3" />
+              <!-- Y축 눈금 -->
+              <text x="14" y="188" font-size="9" fill="#475569">0km</text>
+              <text x="14" y="145" font-size="9" fill="#475569">1km</text>
+              <text x="14" y="102" font-size="9" fill="#475569">2km</text>
+              <text x="14" y="59" font-size="9" fill="#475569">3km</text>
+              <text x="14" y="17" font-size="9" fill="#475569">4km</text>
+              <!-- X축 눈금 (-20 ~ 35℃: 55℃ 폭 -> 255px) -->
+              <text x="36" y="199" font-size="9" fill="#475569">-20</text>
+              <text x="82" y="199" font-size="9" fill="#475569">-10</text>
+              <text x="131" y="199" font-size="9" fill="#475569">0</text>
+              <text x="176" y="199" font-size="9" fill="#475569">10</text>
+              <text x="222" y="199" font-size="9" fill="#475569">20</text>
+              <text x="268" y="199" font-size="9" fill="#475569">30℃</text>
+
+              <!-- 기준 건조 단열선 (0km 30℃ -> 4km -10℃) -->
+              <line x1="274" y1="185" x2="88" y2="13" stroke="#F59E0B" stroke-width="2.5" />
+              <!-- 기준 습윤 단열선 (0km 30℃ -> 4km 10℃) -->
+              <line x1="274" y1="185" x2="181" y2="13" stroke="#0284C7" stroke-width="2.5" />
+
+              <!-- 공기 덩어리 실제 상승 경로 (0~2km: 30->10℃, 2~4km: 10->0℃) -->
+              <polyline points="274,185 181,99 135,13" fill="none" stroke="#292524" stroke-width="2" stroke-dasharray="2,2" />
+
+              <!-- 선택된 조건의 주위 기온 변화선 -->
+              <polyline id="envProfileLine" points="274,185 200,13" fill="none" stroke="#E11D48" stroke-width="3" stroke-dasharray="6,3" />
+              <text id="envProfileLabel" x="204" y="26" font-size="10" font-weight="bold" fill="#BE123C">조건 A (4℃/km)</text>
+            </svg>
+          </div>
+        </div>
+
+        <!-- TAB 1: 탐구 1·2·3 자동 기록 표 및 질문 -->
+        <div id="tab1" class="space-y-3">
+          <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-xs text-amber-950"><i class="fa-solid fa-table mr-1 text-amber-600"></i>[탐구 1·2] 조건별 안정도 및 구름 발달 자동 기록표</h3>
+              <button onclick="autoFillExploreTable()" class="text-[11px] text-blue-600 underline font-bold">전체 조건 예시 채우기</button>
+            </div>
+            <div class="overflow-x-auto bg-white rounded-lg border border-amber-200">
+              <table class="w-full text-[11px] text-center border-collapse">
+                <thead class="bg-amber-100/80 text-amber-950 font-bold border-b border-amber-200">
+                  <tr>
+                    <th class="py-1.5 px-1">주위 기온 감률</th>
+                    <th class="py-1.5 px-1">1,000m [손 놓기]</th>
+                    <th class="py-1.5 px-1">4,000m [손 놓기]</th>
+                    <th class="py-1.5 px-1">구름 모양</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <tr>
+                    <td class="py-1.5 font-bold text-blue-800">조건 A (4℃/km)</td>
+                    <td id="cell_A_1000" class="py-1.5 text-slate-500">미기록</td>
+                    <td id="cell_A_4000" class="py-1.5 text-slate-500">미기록</td>
+                    <td id="cell_A_cloud" class="py-1.5 font-bold text-slate-500">-</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 font-bold text-amber-800">조건 B (12℃/km)</td>
+                    <td id="cell_B_1000" class="py-1.5 text-slate-500">미기록</td>
+                    <td id="cell_B_4000" class="py-1.5 text-slate-500">미기록</td>
+                    <td id="cell_B_cloud" class="py-1.5 font-bold text-slate-500">-</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 font-bold text-emerald-800">조건 C (8℃/km)</td>
+                    <td id="cell_C_1000" class="py-1.5 text-slate-500">미기록</td>
+                    <td id="cell_C_4000" class="py-1.5 text-slate-500">미기록</td>
+                    <td id="cell_C_cloud" class="py-1.5 font-bold text-slate-500">-</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-white border border-blue-200 rounded-xl p-3 space-y-2 text-xs">
+            <h3 class="font-bold text-blue-950"><i class="fa-solid fa-lightbulb mr-1 text-amber-500"></i>[탐구 3] 단열선도 기울기와 구름 발달 규칙 정리</h3>
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">1. 조건 C(8℃/km)는 왜 1,000m에서는 하강하고 4,000m에서는 자발적으로 상승했나요?</label>
+              <input id="q_exp1" type="text" placeholder="예: 4,000m에서 공기 덩어리 기온(0℃)이 주위(-2℃)보다 따뜻해졌기 때문" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5" />
+            </div>
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">2. 단열선도에서 기온 변화선의 기울기가 완만할수록 대기는 어떻게 되나요?</label>
+              <input id="q_exp2" type="text" placeholder="예: 기온 감률이 커져서 대기가 불안정해지고 적운형 구름이 발달한다." class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5" />
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: 2차시 형성평가 1, 2 -->
+        <div id="tab2" class="hidden space-y-3 text-xs">
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-sm text-amber-950">[2차시 형성평가 1·2] 대기 안정도와 구름 생성</h3>
+              <button onclick="checkLesson2Formative()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1 rounded-lg">정답 확인</button>
+            </div>
+            <div class="bg-white p-2.5 rounded-lg border border-amber-100 space-y-1.5">
+              <p class="font-bold text-blue-900">1. 단열선도에서 세 영역의 대기 안정도 명칭을 쓰시오.</p>
+              <div class="grid grid-cols-3 gap-1.5">
+                <input id="l2_f1_a" type="text" placeholder="건조단열선 왼쪽" class="border border-slate-300 rounded px-2 py-1 text-center font-bold" />
+                <input id="l2_f1_b" type="text" placeholder="두 단열선 사이" class="border border-slate-300 rounded px-2 py-1 text-center font-bold" />
+                <input id="l2_f1_c" type="text" placeholder="습윤단열선 오른쪽" class="border border-slate-300 rounded px-2 py-1 text-center font-bold" />
+              </div>
+            </div>
+            <div class="bg-white p-2.5 rounded-lg border border-amber-100 space-y-1.5">
+              <p class="font-bold text-blue-900">2. 기온 감률이 4℃/km인 (가) 지역과 12℃/km인 (나) 지역에서 발달하는 구름을 각각 쓰시오.</p>
+              <div class="flex gap-2 items-center">
+                <span>(가) 4℃/km:</span>
+                <input id="l2_f2_a" type="text" placeholder="예: 층운형 구름" class="flex-1 border border-slate-300 rounded px-2 py-1 font-bold" />
+                <span>(나) 12℃/km:</span>
+                <input id="l2_f2_b" type="text" placeholder="예: 적운형 구름" class="flex-1 border border-slate-300 rounded px-2 py-1 font-bold" />
+              </div>
+            </div>
+            <div id="l2FormativeFeedback" class="hidden bg-blue-50 border border-blue-200 text-blue-950 p-2.5 rounded-lg font-medium"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: 2차시 총괄평가 (라디오존데 & 굴뚝 연기) -->
+        <div id="tab3" class="hidden space-y-3 text-xs">
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-sm text-emerald-950">[2차시 총괄평가] 라디오존데 자료 & 굴뚝 연기 확산</h3>
+              <button onclick="switchMode('radiosonde')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg">굴뚝 시뮬레이션 보기</button>
+            </div>
+            <p class="text-slate-700">
+              관측 자료: <b>0m(12℃), 500m(15℃), 1,000m(11℃), 1,500m(7℃)</b>
+            </p>
+            <div class="grid grid-cols-2 gap-2 bg-white p-2.5 rounded-lg border border-emerald-200">
+              <div>
+                <label class="font-bold block mb-1">① 0~500m 층의 명칭 및 안정도</label>
+                <input id="l2_sum_1" type="text" placeholder="예: 역전층 (절대 안정)" class="w-full border border-slate-300 rounded px-2 py-1" />
+              </div>
+              <div>
+                <label class="font-bold block mb-1">② 500~1,500m 층의 대기 안정도</label>
+                <input id="l2_sum_2" type="text" placeholder="예: 조건부 불안정 (8℃/km)" class="w-full border border-slate-300 rounded px-2 py-1" />
+              </div>
+            </div>
+            <div>
+              <label class="font-bold block mb-1">③ 높이 200m 굴뚝 연기의 확산 형태와 굴뚝을 높게 건설해야 하는 까닭을 서술하시오.</label>
+              <textarea id="l2_sum_3" rows="2" placeholder="역전층 내부에서는 연직 확산이 억제되어 수평(부채형)으로 퍼지므로..." class="w-full border border-slate-300 rounded-lg p-2"></textarea>
+            </div>
+            <button onclick="submitLesson2Final()" class="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold py-2 rounded-xl transition">
+              <i class="fa-solid fa-paper-plane mr-1"></i>정답 확인 및 2차시 활동지 최종 제출
+            </button>
+            <div id="l2SumFeedback" class="hidden bg-white border border-emerald-300 text-emerald-950 p-2.5 rounded-lg"></div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- [우측 패널] 실시간 상태 연동 AI 챗봇 2 (3칸) -->
+    <section class="col-span-3 bg-white rounded-2xl border-2 border-slate-200 shadow-sm flex flex-col overflow-hidden">
+      <div class="bg-slate-800 text-white px-4 py-2.5 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+          <h2 class="font-jua text-base">AI 지구과학 튜터 2</h2>
+        </div>
+        <span class="text-[10px] bg-slate-700 px-2 py-0.5 rounded text-sky-300 font-bold">단열선도 분석 연동</span>
+      </div>
+
+      <div id="chatMessages" class="flex-1 overflow-y-auto p-3 space-y-2.5 bg-slate-50 text-xs">
+        <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-none p-3 shadow-xs leading-relaxed">
+          <p class="font-bold text-blue-700 mb-1"><i class="fa-solid fa-robot mr-1"></i>2차시 탐구실에 온 걸 환영해!</p>
+          <p>왼쪽 시뮬레이션에서 <b>조건 A·B·C</b>를 바꿔 가며 공기 덩어리를 <b>1,000m</b>와 <b>4,000m</b>까지 올린 뒤 <b>[손 놓기]</b>와 <b>[기록하기]</b>를 눌러 보자!</p>
+        </div>
+      </div>
+
+      <!-- 빠른 질문 칩 -->
+      <div class="px-2.5 py-1.5 bg-white border-t border-slate-100 flex flex-wrap gap-1">
+        <button onclick="askQuick('조건 C는 왜 4,000m에서 갑자기 올라가나요?')" class="text-[11px] bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 px-2 py-1 rounded-full font-medium">
+          조건 C 자유대류 힌트
+        </button>
+        <button onclick="askQuick('단열선도 기울기로 안정도를 어떻게 구분하나요?')" class="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 px-2 py-1 rounded-full font-medium">
+          단열선도 기울기 법칙
+        </button>
+        <button onclick="askQuick('역전층이 생기면 왜 굴뚝 연기가 옆으로만 퍼지나요?')" class="text-[11px] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 px-2 py-1 rounded-full font-medium">
+          역전층과 굴뚝 연기
+        </button>
+        <button onclick="askQuick('내 활동지 진행 상황 점검해 줘!')" class="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 px-2 py-1 rounded-full font-medium">
+          진행 상황 점검
+        </button>
+      </div>
+
+      <form onsubmit="handleChat(event)" class="p-2.5 bg-white border-t border-slate-200 flex gap-1.5">
+        <input id="chatInput" type="text" placeholder="단열선도나 구름 생성에 대해 물어보세요..." class="flex-1 border border-slate-300 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-blue-500" />
+        <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition">
+          <i class="fa-solid fa-paper-plane"></i>
+        </button>
+      </form>
+    </section>
+
+  </main>
+
+  <script>
+    // 상태 변수
+    let currentMode = 'explore'; // 'explore' | 'radiosonde'
+    let currentCond = 'A'; // 'A'(4℃/km), 'B'(12℃/km), 'C'(8℃/km)
+    let currentAlt = 0; // 0 ~ 4000m
+    const envLapseRates = { A: 4.0, B: 12.0, C: 8.0 };
+    const recordedStatus = {
+      A: { alt1000: false, alt4000: false },
+      B: { alt1000: false, alt4000: false },
+      C: { alt1000: false, alt4000: false }
+    };
+
+    // 공기 덩어리 기온 계산 (지표 30℃, 이슬점 14℃ -> LCL = 2,000m에서 10℃)
+    function getParcelTemp(alt) {
+      if (alt <= 2000) {
+        return 30.0 - (alt / 100) * 1.0;
+      } else {
+        return 10.0 - ((alt - 2000) / 100) * 0.5;
+      }
+    }
+
+    // 주위 대기 기온 계산
+    function getEnvTemp(alt, cond) {
+      const ratePer100m = envLapseRates[cond] / 10.0;
+      return 30.0 - (alt / 100) * ratePer100m;
+    }
+
+    // 조건 A/B/C 선택
+    function selectCondition(cond) {
+      currentCond = cond;
+      currentAlt = 0;
+
+      ['A', 'B', 'C'].forEach(c => {
+        const btn = document.getElementById('condBtn' + c);
+        if (c === cond) {
+          btn.className = "py-1.5 px-2 rounded-xl font-bold border-2 border-blue-600 bg-blue-600 text-white transition shadow-xs";
+        } else {
+          btn.className = "py-1.5 px-2 rounded-xl font-bold border-2 border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 transition";
+        }
+      });
+
+      // 우측 고도별 주위 기온 라벨 갱신
+      [1000, 2000, 3000, 4000].forEach(h => {
+        document.getElementById('envLabel' + h).textContent = `주위: ${getEnvTemp(h, cond).toFixed(1)}℃`;
+      });
+
+      // 조건 C일 때 자유 대류 고도 안내선 표시
+      if (cond === 'C') {
+        document.getElementById('lfcLine').classList.remove('hidden');
+      } else {
+        document.getElementById('lfcLine').classList.add('hidden');
+      }
+
+      updateAdiabaticChart();
+      updateExploreVisuals();
+    }
+
+    // 고도 조작
+    function changeAlt(delta) {
+      currentAlt = Math.max(0, Math.min(4000, currentAlt + delta));
+      document.getElementById('buoyancyArrow').classList.add('hidden');
+      updateExploreVisuals();
+    }
+
+    function quickJumpAlt(targetAlt) {
+      currentAlt = targetAlt;
+      document.getElementById('buoyancyArrow').classList.add('hidden');
+      updateExploreVisuals();
+    }
+
+    // [손 놓기] 부력 판별 및 물리 애니메이션
+    function releaseParcel() {
+      if (currentAlt === 0) {
+        addBotMessage("지표면(0m)에서는 아직 공기 덩어리를 올리지 않았어! <b>+100m 상승</b>이나 <b>1km / 4km</b> 버튼을 눌러 먼저 위로 올려 보자.");
+        return;
+      }
+      const pT = getParcelTemp(currentAlt);
+      const eT = getEnvTemp(currentAlt, currentCond);
+      const diff = Number((pT - eT).toFixed(1));
+      const arrow = document.getElementById('buoyancyArrow');
+      const badge = document.getElementById('buoyancyBadge');
+      arrow.classList.remove('hidden');
+
+      if (diff < 0) {
+        // 공기 기온 < 주위 기온 -> 안정 (원래 위치로 하강)
+        arrow.textContent = "↓ 주위보다 차가움 → 하강 (안정)";
+        arrow.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full mb-1 shadow bg-blue-600 text-white";
+        badge.textContent = "안정 (원래 위치로 하강)";
+        badge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white";
+
+        // 살짝 아래로 내려가는 시각 효과
+        const wrapper = document.getElementById('parcelWrapper');
+        const currentBottom = 16 + (currentAlt / 4000) * 230;
+        wrapper.style.bottom = `${Math.max(16, currentBottom - 26)}px`;
+        setTimeout(() => { wrapper.style.bottom = `${currentBottom}px`; }, 650);
+
+        if (currentCond === 'C' && currentAlt < 4000) {
+          addBotMessage(`조건 C의 <b>${currentAlt.toLocaleString()}m</b>에서는 공기 기온(<b>${pT.toFixed(1)}℃</b>)이 주위(<b>${eT.toFixed(1)}℃</b>)보다 차가워서 다시 내려가려고 해! 이번엔 <b>4km</b>까지 올려서 [손 놓기]를 해 볼까?`);
+        }
+      } else if (diff > 0) {
+        // 공기 기온 > 주위 기온 -> 불안정 (계속 상승)
+        arrow.textContent = "↑ 주위보다 따뜻함 → 계속 상승 (불안정)";
+        arrow.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full mb-1 shadow bg-rose-600 text-white";
+        badge.textContent = "불안정 (자발적 상승!)";
+        badge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-600 text-white";
+
+        // 위로 떠오르는 시각 효과
+        const wrapper = document.getElementById('parcelWrapper');
+        const currentBottom = 16 + (currentAlt / 4000) * 230;
+        wrapper.style.bottom = `${Math.min(255, currentBottom + 26)}px`;
+        setTimeout(() => { wrapper.style.bottom = `${currentBottom}px`; }, 650);
+
+        if (currentCond === 'C' && currentAlt === 4000) {
+          addBotMessage(`대단해! 조건 C(8℃/km)는 <b>4,000m</b>에 도달하자 공기 기온(<b>0.0℃</b>)이 주위 기온(<b>-2.0℃</b>)보다 따뜻해져서 스스로 위로 솟아오르기 시작했어! 이게 바로 <b>조건부 불안정</b>이야!`);
+        }
+      } else {
+        arrow.textContent = "─ 주위와 기온 같음 (중립)";
+        arrow.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full mb-1 shadow bg-slate-700 text-white";
+      }
+    }
+
+    // [현재 상태 기록하기] -> 중앙 활동지 표 자동 채움
+    function recordExperiment() {
+      const pT = getParcelTemp(currentAlt);
+      const eT = getEnvTemp(currentAlt, currentCond);
+      const diff = Number((pT - eT).toFixed(1));
+      const moveText = diff < 0 ? "원래 위치로 하강" : (diff > 0 ? "계속 위로 상승" : "제자리 유지");
+
+      if (currentAlt === 1000) {
+        recordedStatus[currentCond].alt1000 = true;
+        const cell = document.getElementById(`cell_${currentCond}_1000`);
+        cell.textContent = moveText;
+        cell.className = diff < 0 ? "py-1.5 font-bold text-blue-700" : "py-1.5 font-bold text-rose-700";
+      } else if (currentAlt === 4000) {
+        recordedStatus[currentCond].alt4000 = true;
+        const cell = document.getElementById(`cell_${currentCond}_4000`);
+        cell.textContent = moveText;
+        cell.className = diff < 0 ? "py-1.5 font-bold text-blue-700" : "py-1.5 font-bold text-rose-700";
+
+        const cloudCell = document.getElementById(`cell_${currentCond}_cloud`);
+        if (currentCond === 'A') {
+          cloudCell.textContent = "층운형 구름";
+          cloudCell.className = "py-1.5 font-bold text-blue-800";
+        } else {
+          cloudCell.textContent = "적운형 구름";
+          cloudCell.className = "py-1.5 font-bold text-amber-700";
+        }
+      } else {
+        addBotMessage(`현재 <b>${currentAlt.toLocaleString()}m</b>의 온도 차(공기 ${pT.toFixed(1)}℃ vs 주위 ${eT.toFixed(1)}℃)를 확인했어! 활동지 표에는 <b>1,000m</b>와 <b>4,000m</b> 결과가 자동으로 기록돼.`);
+        return;
+      }
+
+      addBotMessage(`<b>조건 ${currentCond} (${currentAlt.toLocaleString()}m)</b> 실험 결과(<b>${moveText}</b>)가 중앙 활동지 표에 자동 기록되었어!`);
+    }
+
+    // 전체 조건 예시 자동 채우기
+    function autoFillExploreTable() {
+      document.getElementById('cell_A_1000').textContent = "원래 위치로 하강";
+      document.getElementById('cell_A_1000').className = "py-1.5 font-bold text-blue-700";
+      document.getElementById('cell_A_4000').textContent = "원래 위치로 하강";
+      document.getElementById('cell_A_4000').className = "py-1.5 font-bold text-blue-700";
+      document.getElementById('cell_A_cloud').textContent = "층운형 구름";
+      document.getElementById('cell_A_cloud').className = "py-1.5 font-bold text-blue-800";
+
+      document.getElementById('cell_B_1000').textContent = "계속 위로 상승";
+      document.getElementById('cell_B_1000').className = "py-1.5 font-bold text-rose-700";
+      document.getElementById('cell_B_4000').textContent = "계속 위로 상승";
+      document.getElementById('cell_B_4000').className = "py-1.5 font-bold text-rose-700";
+      document.getElementById('cell_B_cloud').textContent = "적운형 구름";
+      document.getElementById('cell_B_cloud').className = "py-1.5 font-bold text-amber-700";
+
+      document.getElementById('cell_C_1000').textContent = "원래 위치로 하강";
+      document.getElementById('cell_C_1000').className = "py-1.5 font-bold text-blue-700";
+      document.getElementById('cell_C_4000').textContent = "4km 이상 자발 상승";
+      document.getElementById('cell_C_4000').className = "py-1.5 font-bold text-rose-700";
+      document.getElementById('cell_C_cloud').textContent = "적운형 구름";
+      document.getElementById('cell_C_cloud').className = "py-1.5 font-bold text-amber-700";
+
+      addBotMessage("조건 A·B·C의 모든 탐구 결과를 표에 채웠어! 이제 아래쪽 <b>[탐구 3]</b> 질문을 완성하고 <b>[형성평가]</b> 탭으로 이동해 보자.");
+    }
+
+    // 탐구 모드 시각화 업데이트
+    function updateExploreVisuals() {
+      const pT = getParcelTemp(currentAlt);
+      const eT = getEnvTemp(currentAlt, currentCond);
+      const diff = Number((pT - eT).toFixed(1));
+      const isSat = currentAlt >= 2000;
+
+      const bottomPx = 16 + (currentAlt / 4000) * 230;
+      const wrapper = document.getElementById('parcelWrapper');
+      wrapper.style.bottom = `${bottomPx}px`;
+
+      const circle = document.getElementById('parcelCircle');
+      if (isSat) {
+        circle.className = "parcel-active rounded-full bg-sky-200/95 border-4 border-blue-600 shadow-lg flex flex-col items-center justify-center text-center transition-all duration-300";
+        document.getElementById('parcelStateSub').textContent = "포화 (구름)";
+      } else {
+        circle.className = "parcel-active rounded-full bg-amber-300/90 border-4 border-amber-600 shadow-lg flex flex-col items-center justify-center text-center transition-all duration-300";
+        document.getElementById('parcelStateSub').textContent = "불포화";
+      }
+
+      // 2,000m 이상 구름 모양 표시
+      const cloudBox = document.getElementById('cloudFormationBox');
+      if (currentAlt >= 2000) {
+        cloudBox.classList.remove('hidden');
+        if (currentCond === 'A') {
+          document.getElementById('stratusCloud').classList.remove('hidden');
+          document.getElementById('cumulusCloud').classList.add('hidden');
+        } else if (currentCond === 'B' || (currentCond === 'C' && currentAlt >= 4000)) {
+          document.getElementById('stratusCloud').classList.add('hidden');
+          document.getElementById('cumulusCloud').classList.remove('hidden');
+        } else {
+          // 조건 C 2,000~3,900m 구간
+          document.getElementById('stratusCloud').classList.remove('hidden');
+          document.getElementById('cumulusCloud').classList.add('hidden');
+        }
+      } else {
+        cloudBox.classList.add('hidden');
+      }
+
+      document.getElementById('parcelTText').textContent = `공기 ${pT.toFixed(1)}℃`;
+      document.getElementById('envTText').textContent = `주위 ${eT.toFixed(1)}℃`;
+
+      document.getElementById('statAlt').textContent = `${currentAlt.toLocaleString()} m`;
+      document.getElementById('statParcelT').textContent = `${pT.toFixed(1)} ℃`;
+      document.getElementById('statEnvT').textContent = `${eT.toFixed(1)} ℃`;
+      document.getElementById('statDiffT').textContent = `${diff > 0 ? '+' : ''}${diff.toFixed(1)} ℃`;
+    }
+
+    // 단열선도 SVG 업데이트
+    function updateAdiabaticChart() {
+      // X좌표: -20℃ -> 42, 35℃ -> 297 (1℃당 4.636px)
+      const mapX = (t) => 42 + ((t - (-20)) / 55) * 255;
+      const mapY = (h) => 185 - (h / 4000) * 172;
+
+      const line = document.getElementById('envProfileLine');
+      const label = document.getElementById('envProfileLabel');
+
+      if (currentMode === 'explore') {
+        const topT = getEnvTemp(4000, currentCond);
+        const x0 = mapX(30);
+        const y0 = mapY(0);
+        const xTop = mapX(topT);
+        const yTop = mapY(4000);
+        line.setAttribute('points', `${x0.toFixed(1)},${y0.toFixed(1)} ${xTop.toFixed(1)},${yTop.toFixed(1)}`);
+        label.setAttribute('x', Math.max(48, xTop - 25).toFixed(1));
+        label.setAttribute('y', '24');
+        const names = { A: '조건 A (절대 안정)', B: '조건 B (절대 불안정)', C: '조건 C (조건부 불안정)' };
+        label.textContent = names[currentCond];
+      } else {
+        // 라디오존데 A지점 (0m: 12℃, 500m: 15℃, 1,000m: 11℃, 1,500m: 7℃)
+        const pts = [
+          `${mapX(12).toFixed(1)},${mapY(0).toFixed(1)}`,
+          `${mapX(15).toFixed(1)},${mapY(500).toFixed(1)}`,
+          `${mapX(11).toFixed(1)},${mapY(1000).toFixed(1)}`,
+          `${mapX(7).toFixed(1)},${mapY(1500).toFixed(1)}`
+        ].join(' ');
+        line.setAttribute('points', pts);
+        label.setAttribute('x', mapX(15.5).toFixed(1));
+        label.setAttribute('y', mapY(500).toFixed(1));
+        label.textContent = '라디오존데 A (역전층 포함)';
+      }
+    }
+
+    // 모드 전환 (탐구 모드 <-> 라디오존데 적용 모드)
+    function switchMode(mode) {
+      currentMode = mode;
+      if (mode === 'explore') {
+        document.getElementById('modeExploreBtn').className = "px-3 py-1 rounded-lg font-bold bg-amber-400 text-slate-900 transition";
+        document.getElementById('modeRadioBtn').className = "px-3 py-1 rounded-lg font-bold text-slate-300 hover:text-white transition";
+        document.getElementById('exploreVisualView').classList.remove('hidden');
+        document.getElementById('radioVisualView').classList.add('hidden');
+        document.getElementById('exploreControls').classList.remove('hidden');
+        document.getElementById('radioControls').classList.add('hidden');
+        updateExploreVisuals();
+      } else {
+        document.getElementById('modeRadioBtn').className = "px-3 py-1 rounded-lg font-bold bg-sky-400 text-slate-900 transition";
+        document.getElementById('modeExploreBtn').className = "px-3 py-1 rounded-lg font-bold text-slate-300 hover:text-white transition";
+        document.getElementById('exploreVisualView').classList.add('hidden');
+        document.getElementById('radioVisualView').classList.remove('hidden');
+        document.getElementById('exploreControls').classList.add('hidden');
+        document.getElementById('radioControls').classList.remove('hidden');
+        switchTab('tab3');
+        document.getElementById('buoyancyBadge').textContent = "역전층 관측 분석";
+        document.getElementById('buoyancyBadge').className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-600 text-white";
+        addBotMessage("<b>[적용 모드: 라디오존데 & 굴뚝 연기]</b>로 전환했어! 0~500m 구간은 고도가 높아질수록 기온이 12℃→15℃로 높아지는 <b>역전층(절대 안정)</b>이야. 200m 굴뚝과 600m 굴뚝을 번갈아 가동해 보자!");
+      }
+      updateAdiabaticChart();
+    }
+
+    // 굴뚝 높이 전환
+    function toggleStack(height) {
+      if (height === 200) {
+        document.getElementById('stack200').classList.remove('hidden');
+        document.getElementById('stack600').classList.add('hidden');
+        document.getElementById('btnStack200').className = "py-2 rounded-xl font-bold bg-rose-600 text-white shadow-xs";
+        document.getElementById('btnStack600').className = "py-2 rounded-xl font-bold bg-slate-100 text-slate-800 border border-slate-300";
+        document.getElementById('radioSimGuide').textContent = "높이 200m 굴뚝에서 나온 연기가 0~500m 역전층에 갇혀 위아래로 퍼지지 못하고 수평(부채형)으로 퍼져 지표 오염이 심해집니다!";
+      } else {
+        document.getElementById('stack200').classList.add('hidden');
+        document.getElementById('stack600').classList.remove('hidden');
+        document.getElementById('btnStack600').className = "py-2 rounded-xl font-bold bg-blue-600 text-white shadow-xs";
+        document.getElementById('btnStack200').className = "py-2 rounded-xl font-bold bg-slate-100 text-slate-800 border border-slate-300";
+        document.getElementById('radioSimGuide').textContent = "높이 600m 굴뚝은 역전층(0~500m) 위쪽의 조건부 불안정층으로 연기를 배출하므로 오염 물질이 상층으로 확산됩니다!";
+      }
+    }
+
+    // 활동지 탭 전환
+    function switchTab(tabId) {
+      ['tab1', 'tab2', 'tab3'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+        document.getElementById('btn-' + id).className = "px-2.5 py-1 rounded-lg bg-white text-blue-800 border border-blue-200";
+      });
+      document.getElementById(tabId).classList.remove('hidden');
+      document.getElementById('btn-' + tabId).className = "px-2.5 py-1 rounded-lg bg-blue-600 text-white";
+    }
+
+    // 형성평가 확인
+    function checkLesson2Formative() {
+      const fb = document.getElementById('l2FormativeFeedback');
+      fb.classList.remove('hidden');
+      fb.innerHTML = `
+        <b>[2차시 형성평가 정답 해설]</b><br/>
+        1. 단열선도 영역: 건조 단열선 왼쪽 = <b>절대 불안정</b> / 두 단열선 사이 = <b>조건부 불안정</b> / 습윤 단열선 오른쪽 = <b>절대 안정</b><br/>
+        2. 구름 발달 비교: (가) 4℃/km는 <b>절대 안정</b>이므로 연직 운동이 억제되어 <b>층운형 구름</b>이 생성되고, (나) 12℃/km는 <b>절대 불안정</b>이므로 연직 상승이 활발해 <b>적운형 구름</b>이 발달합니다.
+      `;
+      addBotMessage("형성평가 정답을 확인했구나! 이제 <b>[총괄평가]</b> 탭을 눌러 기상청 라디오존데 자료와 굴뚝 연기 확산 문제를 해결해 보자.");
+    }
+
+    // 총괄평가 최종 제출
+    function submitLesson2Final() {
+      const fb = document.getElementById('l2SumFeedback');
+      fb.classList.remove('hidden');
+      fb.innerHTML = `
+        <b>[2차시 총괄평가 정답 및 최종 제출 완료]</b><br/>
+        ① 0~500m 구간: 고도가 높아질수록 기온이 상승(12℃→15℃)하므로 <b>역전층(절대 안정)</b>입니다.<br/>
+        ② 500~1,500m 구간: 1,000m당 기온이 8℃ 하강하므로 <b>조건부 불안정</b>입니다.<br/>
+        ③ 굴뚝 연기: 높이 200m에서는 역전층에 갇혀 연기가 수평으로 얇게 퍼져(부채형) 지표 대기 오염을 심화시키므로, 역전층 위쪽으로 오염 물질을 배출하기 위해 <b>굴뚝을 높게 건설</b>해야 합니다.
+      `;
+      addBotMessage("1·2차시 모든 학습과 평가 활동을 훌륭하게 완수했어! 오늘 배운 대기 안정도 개념으로 하늘의 구름 모양을 직접 해석해 보길 바랄게!");
+    }
+
+    // AI 챗봇 2 응답 로직
+    function addBotMessage(htmlText) {
+      const box = document.getElementById('chatMessages');
+      const div = document.createElement('div');
+      div.className = "bg-white border border-slate-200 rounded-2xl rounded-tl-none p-3 shadow-xs leading-relaxed";
+      div.innerHTML = `<p class="font-bold text-blue-700 mb-1"><i class="fa-solid fa-robot mr-1"></i>AI 튜터 2</p><div>${htmlText}</div>`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function addUserMessage(text) {
+      const box = document.getElementById('chatMessages');
+      const div = document.createElement('div');
+      div.className = "bg-blue-600 text-white rounded-2xl rounded-tr-none p-2.5 ml-8 shadow-xs leading-relaxed";
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function askQuick(q) {
+      addUserMessage(q);
+      respondToQuery(q);
+    }
+
+    function handleChat(e) {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      addUserMessage(text);
+      input.value = '';
+      respondToQuery(text);
+    }
+
+    function respondToQuery(q) {
+      setTimeout(() => {
+        if (q.includes('조건 C') || q.includes('4,000') || q.includes('갑자기')) {
+          addBotMessage(`조건 C(8℃/km)는 불포화 구간(0~2,000m)에서는 공기 덩어리가 10℃/km로 더 빨리 식어서 주위보다 차가워(안정). 하지만 2,000m에서 구름이 생긴 뒤에는 습윤 단열 감률(5℃/km)로 천천히 식기 때문에, <b>4,000m(자유 대류 고도)</b>에서 공기 기온(<b>0℃</b>)이 주위 기온(<b>-2℃</b>)보다 따뜻해져 스스로 상승하게 돼!`);
+        } else if (q.includes('기울기') || q.includes('단열선도')) {
+          addBotMessage(`단열선도는 <b>세로축이 높이, 가로축이 기온</b>이야! 그래서 그래프 선이 <b>왼쪽으로 완만하게 누울수록 기온 감률이 크고(불안정)</b>, 습윤 단열선보다 오른쪽에 가파르게 서 있을수록 기온 감률이 작아서(절대 안정) 안정해!`);
+        } else if (q.includes('역전층') || q.includes('굴뚝') || q.includes('연기')) {
+          addBotMessage(`역전층은 위로 갈수록 기온이 높아지는 <b>절대 안정층</b>이야. 공기가 위로 올라가려 해도 주위보다 차가워서 바로 가라앉기 때문에, 굴뚝 연기가 위아래로 흩어지지 못하고 <b>수평(부채형)으로 퍼져</b> 지상의 대기 오염을 심화시켜!`);
+        } else if (q.includes('점검') || q.includes('진행')) {
+          const doneCount = Object.values(recordedStatus).filter(v => v.alt1000 && v.alt4000).length;
+          if (doneCount < 3) {
+            addBotMessage(`현재 3가지 조건 중 <b>${doneCount}개 조건</b>의 1,000m·4,000m 실험이 완료되었어! 조건 A, B, C를 모두 <b>1km·4km</b>에서 [손 놓기] 후 [기록하기]를 눌러 보자.`);
+          } else {
+            addBotMessage(`조건 A·B·C 탐색 실험을 모두 마쳤구나! 이제 중앙 활동지의 <b>[형성평가]</b>와 <b>[총괄평가]</b> 탭을 순서대로 작성하고 최종 제출하면 돼!`);
+          }
+        } else {
+          addBotMessage(`현재 선택된 조건은 <b>조건 ${currentCond} (${envLapseRates[currentCond]}℃/km)</b>이고 고도는 <b>${currentAlt.toLocaleString()}m</b>야. <b>[손 놓기]</b> 버튼을 눌러 공기 덩어리가 주위보다 따뜻한지 차가운지 직접 확인해 보자!`);
+        }
+      }, 300);
+    }
+
+    function resetAll() {
+      selectCondition('A');
+      switchMode('explore');
+      switchTab('tab1');
+      document.getElementById('buoyancyArrow').classList.add('hidden');
+      document.getElementById('buoyancyBadge').textContent = "지표 대기 중";
+      document.getElementById('buoyancyBadge').className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-800";
+      addBotMessage("2차시 시뮬레이션을 초기 상태로 되돌렸어! 조건 A부터 다시 탐구해 보자.");
+    }
+
+    // 초기화 실행
+    selectCondition('A');
+  </script>
+</body>
+</html>
